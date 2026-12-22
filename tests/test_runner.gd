@@ -236,6 +236,57 @@ func test_server_errors() -> void:
 	client.free()
 
 
+func test_redirect_does_not_lose_events() -> void:
+	_server.responses = [{"status": 301, "headers": ["Location: http://127.0.0.1:%d/moved/" % _server.port]}]
+	var client := _client()
+	client.flush()
+	var failure := await _next_failure(client)
+	_equal(failure.slice(1), ["HTTP 301", true])
+	_equal(client.get_pending_count(), 2)
+	client.free()
+
+
+func test_time_scale_does_not_shorten_timeout() -> void:
+	_server.silent = true
+	var client := _client()
+	var reasons := []
+	client.events_failed.connect(func(_count: int, reason: String, _retry: bool) -> void: reasons.append(reason))
+	Engine.time_scale = 1000.0
+	client.flush()
+	await get_tree().create_timer(0.3, true, false, true).timeout
+	Engine.time_scale = 1.0
+	_equal(reasons, [])
+	client._timeout_msec = Time.get_ticks_msec()
+	await get_tree().process_frame
+	await get_tree().process_frame
+	_equal(reasons, ["timeout"])
+	_equal(client.get_pending_count(), 2)
+	client.free()
+
+
+func test_navigation_while_disabled_is_forgotten() -> void:
+	var client := _client()
+	client.navigation_path_changed("Before")
+	client.set_analytics_disabled(true)
+	client.navigation_path_changed("Secret")
+	client.set_analytics_disabled(false)
+	client.navigation_path_changed("Menu")
+	await _flush(client)
+	_equal(_find(Events.NAVIGATION_PATH_CHANGED)[Params.NAVIGATION_SOURCE_PATH], "")
+	client.free()
+
+
+func test_event_after_leaving_the_tree_is_saved() -> void:
+	var client := _client()
+	remove_child(client)
+	client.event("Goodbye")
+	client.free()
+	client = _client()
+	await _flush(client)
+	_find("Goodbye")
+	client.free()
+
+
 func test_large_queue_is_sent_in_order() -> void:
 	var client := _client()
 	for i in 250:

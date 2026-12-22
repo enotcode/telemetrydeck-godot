@@ -15,8 +15,9 @@ const Events := preload("events.gd")
 const Params := preload("params.gd")
 const Settings := preload("internal/settings.gd")
 const Ingest := preload("internal/ingest.gd")
-const EventQueue := preload("internal/event_queue.gd")
-const Session := preload("internal/session.gd")
+# Not named "Session" and "EventQueue": as types, these would clash with classes of the game.
+const EventQueueScript := preload("internal/event_queue.gd")
+const SessionScript := preload("internal/session.gd")
 const DeviceEnvironment := preload("internal/environment.gd")
 
 const ERROR_CATEGORY_THROWN_EXCEPTION := "thrown-exception"
@@ -25,7 +26,7 @@ const ERROR_CATEGORY_APP_STATE := "app-state"
 
 const MAX_BUFFERED_EVENTS := 1000
 const MAX_BACKOFF := 300.0
-const REQUEST_TIMEOUT := 30.0
+const REQUEST_TIMEOUT_MSEC := 30_000
 const SAVE_INTERVAL_MSEC := 2000
 const CHECKPOINT_INTERVAL_MSEC := 60_000
 
@@ -48,8 +49,8 @@ var _discard_stored_events := false
 var _test_mode := false
 var _buffer: Array[Dictionary] = []
 
-var _queue: EventQueue
-var _session: Session
+var _queue: EventQueueScript
+var _session: SessionScript
 var _state_path := ""
 var _device_id := ""
 var _user := ""
@@ -64,6 +65,7 @@ var _flushing := false
 var _failures := 0
 var _next_send_msec := 0
 var _paused_until_msec := 0
+var _timeout_msec := 0
 var _next_save_msec := 0
 var _next_checkpoint_msec := 0
 
@@ -128,13 +130,14 @@ func initialize(options: Dictionary = {}) -> bool:
 	var directory := str(config["storage_dir"])
 	DirAccess.make_dir_recursive_absolute(directory)
 	_state_path = directory.path_join("state.json")
-	_queue = EventQueue.new(directory.path_join("events.jsonl"))
+	_queue = EventQueueScript.new(directory.path_join("events.jsonl"))
 	var state := _load_state()
 	_device_id = str(state.get("device_id", ""))
-	_session = Session.new(state, _now)
+	_session = SessionScript.new(state, _now)
 
 	_http = HTTPRequest.new()
-	_http.timeout = REQUEST_TIMEOUT
+	# Godot would repeat the request as a GET without the events, which then seem to be delivered.
+	_http.max_redirects = 0
 	_http.request_completed.connect(_on_request_completed)
 	add_child(_http)
 
@@ -192,6 +195,7 @@ func set_analytics_disabled(disabled: bool) -> void:
 	if disabled:
 		_buffer.clear()
 		_durations.clear()
+		_previous_path = ""
 		if not _initialized:
 			_discard_stored_events = true
 			return
@@ -239,6 +243,8 @@ func is_test_mode() -> bool:
 ## Reports that the player moved to another screen or scene. If [param source] is omitted,
 ## the previous destination is used.
 func navigation_path_changed(destination: String, source: String = "") -> void:
+	if _disabled:
+		return
 	if source.is_empty():
 		source = _previous_path
 	_previous_path = destination
@@ -305,7 +311,10 @@ func _process(_delta: float) -> void:
 		_next_checkpoint_msec = ticks + CHECKPOINT_INTERVAL_MSEC
 		_session.checkpoint()
 		_save_state()
-	if _sending == 0 and ticks >= _next_send_msec and ticks >= _paused_until_msec:
+	if _sending > 0 and ticks >= _timeout_msec:
+		_http.cancel_request()
+		_batch_failed("timeout")
+	elif _sending == 0 and ticks >= _next_send_msec and ticks >= _paused_until_msec:
 		if _queue.has_waiting():
 			_send_batch()
 		else:
@@ -417,6 +426,9 @@ func _record(item: Dictionary) -> void:
 		return
 	_session.is_new_install = false
 	_queue.add(line)
+	if not is_inside_tree():
+		# The game is closing, so _process() will not save the event anymore.
+		_queue.save()
 	_log("Queued %s" % event_name)
 
 
@@ -434,6 +446,7 @@ func _prefixed(parameters: Dictionary) -> Dictionary:
 func _send_batch() -> void:
 	var batch := _queue.take_batch()
 	_sending = batch.size()
+	_timeout_msec = Time.get_ticks_msec() + REQUEST_TIMEOUT_MSEC
 	var url := "%s/v3/%s/" % [_config["base_url"], _config["namespace"]]
 	var headers := PackedStringArray(["Content-Type: application/json; charset=utf-8"])
 	var error := _http.request(url, headers, HTTPClient.METHOD_POST, "[" + ",".join(batch) + "]")
@@ -444,7 +457,7 @@ func _send_batch() -> void:
 func _on_request_completed(result: int, status: int, headers: PackedStringArray, body: PackedByteArray) -> void:
 	if _sending == 0:
 		return
-	if result != HTTPRequest.RESULT_SUCCESS:
+	if result != HTTPRequest.RESULT_SUCCESS and result != HTTPRequest.RESULT_REDIRECT_LIMIT_REACHED:
 		_batch_failed("network error %d" % result)
 	elif status >= 200 and status < 300:
 		var count := _sending

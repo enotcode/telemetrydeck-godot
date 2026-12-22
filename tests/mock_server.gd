@@ -5,6 +5,8 @@ var port := 0
 var requests: Array[Dictionary] = []
 ## Responses to give before falling back to 200, e.g. {"status": 503, "headers": ["Retry-After: 1"]}.
 var responses: Array[Dictionary] = []
+## Never answer.
+var silent := false
 
 var _server := TCPServer.new()
 var _clients: Array[Dictionary] = []
@@ -32,7 +34,7 @@ func _process(_delta: float) -> void:
 			_clients.erase(client)
 			continue
 		var available := peer.get_available_bytes()
-		if available > 0:
+		if available > 0 and not silent:
 			client["data"].append_array(peer.get_data(available)[1])
 			_try_answer(client)
 
