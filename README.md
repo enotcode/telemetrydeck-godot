@@ -13,7 +13,7 @@ Requires Godot 4.3 or newer.
 
 1. Copy `addons/telemetrydeck` into the `addons` folder of your project.
 2. Enable **TelemetryDeck** in _Project > Project Settings > Plugins_.
-3. Set **App ID** and **Namespace** in _Project > Project Settings > General > TelemetryDeck > Config_. Both are in your [TelemetryDeck dashboard](https://dashboard.telemetrydeck.com/).
+3. Set **App ID** and **Namespace** in _Project > Project Settings > General > TelemetryDeck > Config_. The app ID is in your [TelemetryDeck dashboard](https://dashboard.telemetrydeck.com/), the namespace of your organization is on its [namespace page](https://dashboard.telemetrydeck.com/namespace). Copy it exactly, for example `com.example`.
 
 **Android:** also enable the `INTERNET` permission in the export preset.
 
@@ -28,6 +28,13 @@ TelemetryDeck.event("Level.completed", {"Level.number": 3}, 42.5) # with a float
 Names may only contain `A-Z`, `a-z`, digits, `.`, `_` and `-`; other characters are replaced with `_`. Parameter values can be strings, numbers and booleans. Debug builds print a warning for names that are reserved or not allowed.
 
 Events are sent at most every 10 seconds, in batches of up to 100. `TelemetryDeck.flush()` sends them right away.
+
+### Events do not show up?
+
+- **Test Mode:** events from debug builds, including games started from the editor, are only visible if Test Mode is turned on in the dashboard.
+- **Namespace:** the server also accepts events for a namespace that does not exist, so a typo causes no error. Compare the setting with the [namespace page](https://dashboard.telemetrydeck.com/namespace).
+- **Processing time:** without a paid plan, TelemetryDeck can take up to a day to process new events. The namespace page shows how many are waiting.
+- Turn on **Debug Logging** to see what the SDK sends.
 
 ### Durations
 
