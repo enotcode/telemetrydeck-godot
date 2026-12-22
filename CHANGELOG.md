@@ -1,0 +1,6 @@
+# Changelog
+
+## 0.1.0
+
+- First version: events, sessions, retention parameters, durations, navigation and error presets.
+- Uses the TelemetryDeck ingest API v3.

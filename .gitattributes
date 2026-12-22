@@ -1,0 +1,5 @@
+* text=auto eol=lf
+# Only the addon is included in archives downloaded from the Godot Asset Library.
+/** export-ignore
+/addons !export-ignore
+/addons/** !export-ignore

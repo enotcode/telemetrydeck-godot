@@ -1,0 +1,22 @@
+; Example project and test runner for the TelemetryDeck addon.
+config_version=5
+
+[application]
+
+config/name="TelemetryDeck Godot SDK"
+config/version="1.2.3"
+run/main_scene="res://example/example.tscn"
+config/features=PackedStringArray("4.3")
+
+[autoload]
+
+TelemetryDeck="*res://addons/telemetrydeck/telemetry_deck.gd"
+
+[editor_plugins]
+
+enabled=PackedStringArray("res://addons/telemetrydeck/plugin.cfg")
+
+[rendering]
+
+renderer/rendering_method="gl_compatibility"
+renderer/rendering_method.mobile="gl_compatibility"

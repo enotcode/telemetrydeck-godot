@@ -1,0 +1,11 @@
+[gd_scene load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://example/example.gd" id="1"]
+
+[node name="Example" type="VBoxContainer"]
+offset_left = 24.0
+offset_top = 24.0
+offset_right = 700.0
+offset_bottom = 500.0
+theme_override_constants/separation = 12
+script = ExtResource("1")

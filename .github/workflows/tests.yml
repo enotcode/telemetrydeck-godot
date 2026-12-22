@@ -1,0 +1,31 @@
+name: Tests
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    name: Godot ${{ matrix.godot }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        godot: ["4.3", "4.7.2"]
+    steps:
+      - uses: actions/checkout@v6
+      - name: Check that both copies of the README and license match
+        run: |
+          cmp README.md addons/telemetrydeck/README.md
+          cmp LICENSE addons/telemetrydeck/LICENSE
+      - name: Download Godot
+        run: |
+          curl -sSfL -o godot.zip "https://github.com/godotengine/godot/releases/download/${{ matrix.godot }}-stable/Godot_v${{ matrix.godot }}-stable_linux.x86_64.zip"
+          unzip -q godot.zip -d "$RUNNER_TEMP"
+          mv "$RUNNER_TEMP/Godot_v${{ matrix.godot }}-stable_linux.x86_64" "$RUNNER_TEMP/godot"
+      - run: $RUNNER_TEMP/godot --headless --path . --import
+      - run: $RUNNER_TEMP/godot --headless --path . res://tests/test_runner.tscn
