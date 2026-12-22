@@ -100,7 +100,7 @@ While analytics is disabled, nothing is recorded, and events that were not sent 
 |---|---|---|
 | App ID | | Required |
 | Namespace | | Required |
-| Base URL | `https://nom.telemetrydeck.com` | Change it to use your own server |
+| Base URL | `https://nom.telemetrydeck.com` | Change it to use your own server. Redirects are not followed |
 | Salt | | Added to user identifiers before hashing |
 | Test Mode | Auto | Auto marks events from debug builds as test events |
 | Auto Initialize | On | Start with the game |
@@ -121,7 +121,7 @@ The other keys are `default_user`, `event_prefix`, `parameter_prefix`, `transmit
 
 ## Good to know
 
-- **Sessions** end after the game was in the background, or closed, for more than 5 minutes.
+- **Sessions** end after the game was in the background, or closed, for more than 5 minutes. Only Android and iOS have a background: on desktop, a game that lost focus or was minimized is still being played. On the web, every page load starts a new session.
 - **Offline:** up to 10,000 events are kept; after that, the oldest are dropped.
 - **Duplicates:** if the game is closed while a batch is being sent, that batch is sent again on the next start.
 - **Several instances** of the game on one device share the same files and can lose or repeat events.
