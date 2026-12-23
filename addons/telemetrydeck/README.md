@@ -82,6 +82,19 @@ Besides your own parameters, every event contains:
 - the game version, Godot version, rendering method, SDK version and whether it is a debug build
 - the date of the first session, the number of sessions and days played, and session lengths
 
+You can turn off some of these parameters in the project settings or in `initialize()`. They are then not collected at all:
+
+| Setting | Key | Parameters |
+|---|---|---|
+| Collect Screen | `collect_screen` | Screen size, resolution and scale, number of screens |
+| Collect Color Scheme | `collect_color_scheme` | Dark mode setting |
+| Collect Calendar | `collect_calendar` | Calendar values, such as the day of the week and the hour. The time of the event and the time zone are still sent |
+| Collect Engine | `collect_engine` | Godot version and rendering method |
+
+- Parameters that your game sets itself are always sent, even if they belong to a group that is turned off.
+- The settings also apply to events recorded before `initialize()`.
+- Events that are already stored on the device are not changed. After an update that turns off a group, events left over from the previous version are still sent with these parameters.
+
 Do not put personal data into event names, parameters or error messages: they are sent as they are. Unsent events and session history are stored unencrypted in `user://telemetrydeck`.
 
 You are responsible for the privacy policy, the store privacy forms and any consent your game needs.
@@ -113,6 +126,10 @@ While analytics is disabled, nothing is recorded, and events that were not sent 
 | Auto Initialize | On | Start with the game |
 | Send Session Started | On | Send `TelemetryDeck.Session.started` |
 | Debug Logging | Off | Print what the SDK is doing |
+| Collect Screen | On | Add the screen size and number of screens to events, see [Privacy](#privacy) |
+| Collect Color Scheme | On | Add the dark mode setting |
+| Collect Calendar | On | Add calendar values such as the day of the week |
+| Collect Engine | On | Add the Godot version and rendering method |
 
 `initialize()` accepts the same settings and a few more as a dictionary:
 
