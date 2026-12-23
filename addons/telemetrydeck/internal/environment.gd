@@ -14,9 +14,13 @@ const WEB_HOSTS := {
 	"web_windows": "Windows",
 }
 
+## Replaced in tests, because there is no screen in headless mode.
+static var display: Object = DisplayServer
+
 
 ## Parameters that do not change while the game is running.
-static func static_parameters() -> Dictionary:
+## [param config] contains the [code]collect_*[/code] settings.
+static func static_parameters(config: Dictionary) -> Dictionary:
 	var debug := OS.is_debug_build()
 	var result := {
 		Params.SDK_NAME: SDK_NAME,
@@ -26,11 +30,9 @@ static func static_parameters() -> Dictionary:
 		Params.RUN_CONTEXT_IS_DEBUG: "true" if debug else "false",
 		Params.DEVICE_ARCHITECTURE: Engine.get_architecture_name(),
 		Params.DEVICE_TIME_ZONE: time_zone(_utc_offset_minutes()),
-		"Godot.version": "%d.%d.%d" % [
-			Engine.get_version_info()["major"], Engine.get_version_info()["minor"], Engine.get_version_info()["patch"]
-		],
-		"Godot.renderingMethod": str(ProjectSettings.get_setting_with_override("rendering/renderer/rendering_method")),
 	}
+	if config["collect_engine"]:
+		result.merge(_engine())
 	var app_version := str(ProjectSettings.get_setting("application/config/version", ""))
 	if not app_version.is_empty():
 		result[Params.APP_INFO_VERSION] = app_version
@@ -42,10 +44,15 @@ static func static_parameters() -> Dictionary:
 
 
 ## Parameters that can change at any time, such as the language of the game.
-static func dynamic_parameters(unix_time: float) -> Dictionary:
+## [param config] contains the [code]collect_*[/code] settings.
+static func dynamic_parameters(unix_time: float, config: Dictionary) -> Dictionary:
 	var result := _locale()
-	result.merge(_screen())
-	result.merge(calendar(unix_time + _utc_offset_minutes() * 60.0))
+	if config["collect_screen"]:
+		result.merge(_screen())
+	if config["collect_color_scheme"]:
+		result.merge(_color_scheme())
+	if config["collect_calendar"]:
+		result.merge(calendar(unix_time + _utc_offset_minutes() * 60.0))
 	return result
 
 
@@ -93,6 +100,14 @@ static func _utc_offset_minutes() -> int:
 	return int(Time.get_time_zone_from_system()["bias"])
 
 
+static func _engine() -> Dictionary:
+	var version := Engine.get_version_info()
+	return {
+		"Godot.version": "%d.%d.%d" % [version["major"], version["minor"], version["patch"]],
+		"Godot.renderingMethod": str(ProjectSettings.get_setting_with_override("rendering/renderer/rendering_method")),
+	}
+
+
 static func _system() -> Dictionary:
 	var platform := OS.get_name()
 	if platform == "Web":
@@ -135,19 +150,23 @@ static func _locale() -> Dictionary:
 
 
 static func _screen() -> Dictionary:
-	var result := {}
-	if DisplayServer.is_dark_mode_supported():
-		result[Params.USER_PREFERENCE_COLOR_SCHEME] = "Dark" if DisplayServer.is_dark_mode() else "Light"
-	var primary := DisplayServer.get_primary_screen()
-	var size := DisplayServer.screen_get_size(primary)
+	var primary: int = display.get_primary_screen()
+	var size: Vector2i = display.screen_get_size(primary)
 	if size.x <= 0 or size.y <= 0:
-		return result
-	var scale := maxf(DisplayServer.screen_get_scale(primary), 0.01)
-	result[Params.SCREENS_PRIMARY_WIDTH] = size.x
-	result[Params.SCREENS_PRIMARY_HEIGHT] = size.y
-	result[Params.SCREENS_PRIMARY_RESOLUTION] = "%d,%d" % [size.x, size.y]
-	result[Params.SCREENS_ALL_COUNT] = DisplayServer.get_screen_count()
-	result[Params.DEVICE_SCREEN_RESOLUTION_WIDTH] = "%.1f" % (size.x / scale)
-	result[Params.DEVICE_SCREEN_RESOLUTION_HEIGHT] = "%.1f" % (size.y / scale)
-	result[Params.DEVICE_SCREEN_SCALE_FACTOR] = "%.1f" % scale
-	return result
+		return {}
+	var scale := maxf(display.screen_get_scale(primary), 0.01)
+	return {
+		Params.SCREENS_PRIMARY_WIDTH: size.x,
+		Params.SCREENS_PRIMARY_HEIGHT: size.y,
+		Params.SCREENS_PRIMARY_RESOLUTION: "%d,%d" % [size.x, size.y],
+		Params.SCREENS_ALL_COUNT: display.get_screen_count(),
+		Params.DEVICE_SCREEN_RESOLUTION_WIDTH: "%.1f" % (size.x / scale),
+		Params.DEVICE_SCREEN_RESOLUTION_HEIGHT: "%.1f" % (size.y / scale),
+		Params.DEVICE_SCREEN_SCALE_FACTOR: "%.1f" % scale,
+	}
+
+
+static func _color_scheme() -> Dictionary:
+	if not display.is_dark_mode_supported():
+		return {}
+	return {Params.USER_PREFERENCE_COLOR_SCHEME: "Dark" if display.is_dark_mode() else "Light"}

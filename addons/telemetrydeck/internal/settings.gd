@@ -21,6 +21,10 @@ const DEFINITIONS: Array[Dictionary] = [
 	{"key": "auto_initialize", "default": true, "type": TYPE_BOOL},
 	{"key": "send_session_started", "default": true, "type": TYPE_BOOL},
 	{"key": "debug_logging", "default": false, "type": TYPE_BOOL},
+	{"key": "collect_screen", "default": true, "type": TYPE_BOOL},
+	{"key": "collect_color_scheme", "default": true, "type": TYPE_BOOL},
+	{"key": "collect_calendar", "default": true, "type": TYPE_BOOL},
+	{"key": "collect_engine", "default": true, "type": TYPE_BOOL},
 ]
 
 

@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.1.1
+
+- New settings to turn off automatic parameters: Collect Screen, Collect Color Scheme, Collect Calendar and Collect Engine. All are on by default, so nothing changes for existing games.
+
 ## 0.1.0
 
 - First version: events, sessions, retention parameters, durations, navigation and error presets.

@@ -88,6 +88,10 @@ func _ready() -> void:
 ## [code]parameter_prefix[/code], [code]send_session_started[/code], [code]debug_logging[/code],
 ## [code]transmit_interval[/code] (seconds) and [code]storage_dir[/code].
 ##
+## Set [code]collect_screen[/code], [code]collect_color_scheme[/code], [code]collect_calendar[/code]
+## or [code]collect_engine[/code] to false to leave out these automatic parameters. Parameters that
+## the game sets itself are still sent.
+##
 ## Returns false if the configuration is invalid.
 func initialize(options: Dictionary = {}) -> bool:
 	if _initialized:
@@ -101,6 +105,10 @@ func initialize(options: Dictionary = {}) -> bool:
 		"test_mode": _default_test_mode(),
 		"send_session_started": Settings.value("send_session_started"),
 		"debug_logging": Settings.value("debug_logging"),
+		"collect_screen": Settings.value("collect_screen"),
+		"collect_color_scheme": Settings.value("collect_color_scheme"),
+		"collect_calendar": Settings.value("collect_calendar"),
+		"collect_engine": Settings.value("collect_engine"),
 		"default_user": "",
 		"default_parameters": {},
 		"event_prefix": "",
@@ -125,7 +133,7 @@ func initialize(options: Dictionary = {}) -> bool:
 	_test_mode = bool(config["test_mode"])
 	if _user.is_empty():
 		_user = str(config["default_user"])
-	_static_parameters = DeviceEnvironment.static_parameters()
+	_static_parameters = DeviceEnvironment.static_parameters(_config)
 
 	var directory := str(config["storage_dir"])
 	DirAccess.make_dir_recursive_absolute(directory)
@@ -395,7 +403,7 @@ func _record(item: Dictionary) -> void:
 
 	# Later sources win: device information, default parameters, parameters of this event.
 	var parameters := _static_parameters.duplicate()
-	parameters.merge(DeviceEnvironment.dynamic_parameters(item["time"]), true)
+	parameters.merge(DeviceEnvironment.dynamic_parameters(item["time"], _config), true)
 	parameters.merge(_session.parameters(), true)
 	parameters.merge(_prefixed(_config["default_parameters"]), true)
 	parameters.merge(_prefixed(item["parameters"]), true)

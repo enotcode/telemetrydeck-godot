@@ -10,6 +10,41 @@ const Ingest := preload("res://addons/telemetrydeck/internal/ingest.gd")
 const DeviceEnvironment := preload("res://addons/telemetrydeck/internal/environment.gd")
 const Params := preload("res://addons/telemetrydeck/params.gd")
 const Events := preload("res://addons/telemetrydeck/events.gd")
+const Settings := preload("res://addons/telemetrydeck/internal/settings.gd")
+
+## The parameters that each setting turns off. Written out, so a change in the SDK is noticed.
+const COLLECT_GROUPS := {
+	"collect_screen": [
+		"TelemetryDeck.Device.Screens.Primary.width", "TelemetryDeck.Device.Screens.Primary.height",
+		"TelemetryDeck.Device.Screens.Primary.resolution", "TelemetryDeck.Device.Screens.All.count",
+		"TelemetryDeck.Device.screenResolutionWidth", "TelemetryDeck.Device.screenResolutionHeight",
+		"TelemetryDeck.Device.screenScaleFactor",
+	],
+	"collect_color_scheme": ["TelemetryDeck.UserPreference.colorScheme"],
+	"collect_calendar": [
+		"TelemetryDeck.Calendar.dayOfMonth", "TelemetryDeck.Calendar.dayOfWeek",
+		"TelemetryDeck.Calendar.dayOfYear", "TelemetryDeck.Calendar.weekOfYear",
+		"TelemetryDeck.Calendar.isWeekend", "TelemetryDeck.Calendar.monthOfYear",
+		"TelemetryDeck.Calendar.quarterOfYear", "TelemetryDeck.Calendar.hourOfDay",
+	],
+	"collect_engine": ["Godot.version", "Godot.renderingMethod"],
+}
+const OTHER_PARAMETERS := [
+	"appID", "clientUser", "sessionID", "type", "receivedAt", "isTestMode",
+	"TelemetryDeck.SDK.name", "TelemetryDeck.SDK.version", "TelemetryDeck.SDK.nameAndVersion",
+	"TelemetryDeck.SDK.buildType", "TelemetryDeck.RunContext.isDebug", "TelemetryDeck.RunContext.locale",
+	"TelemetryDeck.RunContext.language", "TelemetryDeck.Device.architecture", "TelemetryDeck.Device.timeZone",
+	"TelemetryDeck.Device.platform", "TelemetryDeck.Device.operatingSystem", "TelemetryDeck.AppInfo.version",
+	"TelemetryDeck.UserPreference.language", "TelemetryDeck.Acquisition.firstSessionDate",
+	"TelemetryDeck.Retention.totalSessionsCount", "TelemetryDeck.Retention.distinctDaysUsed",
+	"TelemetryDeck.Retention.distinctDaysUsedLastMonth",
+]
+## Depend on the device that runs the tests and on earlier sessions.
+const OPTIONAL_PARAMETERS := [
+	"TelemetryDeck.Device.modelName", "TelemetryDeck.Device.systemVersion",
+	"TelemetryDeck.Device.systemMajorVersion", "TelemetryDeck.Device.systemMajorMinorVersion",
+	"TelemetryDeck.UserPreference.region", "TelemetryDeck.Retention.averageSessionSeconds",
+]
 
 var _server: MockServer
 var _directory := ""
@@ -34,6 +69,7 @@ func _ready() -> void:
 				continue
 			count += 1
 			_current = method["name"]
+			DeviceEnvironment.display = DisplayServer
 			_directory = "user://telemetrydeck_tests/%s" % Ingest.uuid_v4()
 			_server = MockServer.new()
 			add_child(_server)
@@ -400,6 +436,112 @@ func test_calendar_and_formatting() -> void:
 	_equal(Ingest.iso8601(0.9996), "1970-01-01T00:00:01.000Z")
 
 
+func test_default_parameters_are_complete() -> void:
+	DeviceEnvironment.display = FakeDisplay.new()
+	var event := await _probe()
+	var expected: Array = OTHER_PARAMETERS.duplicate()
+	for group: Array in COLLECT_GROUPS.values():
+		expected.append_array(group)
+	for key: String in expected:
+		_check(event.has(key), "'%s' is sent" % key)
+	for key: String in event:
+		_check(key in expected or key in OPTIONAL_PARAMETERS, "'%s' is expected" % key)
+	_equal(event[Params.SCREENS_PRIMARY_RESOLUTION], "3000,2000")
+	_equal(event[Params.SCREENS_ALL_COUNT], 2.0)
+	_equal(event[Params.DEVICE_SCREEN_RESOLUTION_WIDTH], "1500.0")
+	_equal(event[Params.DEVICE_SCREEN_SCALE_FACTOR], "2.0")
+	_equal(event[Params.USER_PREFERENCE_COLOR_SCHEME], "Dark")
+
+
+func test_collect_settings_remove_only_their_group() -> void:
+	DeviceEnvironment.display = FakeDisplay.new()
+	var complete := await _probe()
+	for setting: String in COLLECT_GROUPS:
+		var event := await _probe({setting: false})
+		_equal(_missing_keys(complete, event), _sorted(COLLECT_GROUPS[setting]))
+		_equal(_missing_keys(event, complete), [])
+
+
+func test_all_collect_settings_off() -> void:
+	var display := FakeDisplay.new()
+	DeviceEnvironment.display = display
+	var event := await _probe(_all_collect_settings(false))
+	for group: Array in COLLECT_GROUPS.values():
+		for key: String in group:
+			_check(not event.has(key), "'%s' is not sent" % key)
+	for key: String in OTHER_PARAMETERS:
+		_check(event.has(key), "'%s' is sent" % key)
+	_equal(display.calls, 0)
+
+
+func test_initialize_overrides_collect_project_settings() -> void:
+	DeviceEnvironment.display = FakeDisplay.new()
+	for setting: String in COLLECT_GROUPS:
+		var key: String = COLLECT_GROUPS[setting][0]
+		ProjectSettings.set_setting(Settings.PREFIX + setting, false)
+		_check(not (await _probe()).has(key), "%s is off in the project settings" % setting)
+		_check((await _probe({setting: true})).has(key), "%s is turned on by initialize()" % setting)
+		ProjectSettings.set_setting(Settings.PREFIX + setting, true)
+		_check(not (await _probe({setting: false})).has(key), "%s is turned off by initialize()" % setting)
+		ProjectSettings.set_setting(Settings.PREFIX + setting, null)
+
+
+func test_own_parameters_are_sent_when_group_is_off() -> void:
+	DeviceEnvironment.display = FakeDisplay.new()
+	var options := _all_collect_settings(false)
+	options["default_parameters"] = {Params.SCREENS_PRIMARY_WIDTH: 1, "Godot.version": "own"}
+	var event := await _probe(options, {Params.USER_PREFERENCE_COLOR_SCHEME: "own", Params.CALENDAR_HOUR_OF_DAY: 99})
+	_equal(event[Params.SCREENS_PRIMARY_WIDTH], 1.0)
+	_equal(event["Godot.version"], "own")
+	_equal(event[Params.USER_PREFERENCE_COLOR_SCHEME], "own")
+	_equal(event[Params.CALENDAR_HOUR_OF_DAY], 99.0)
+	_check(not event.has(Params.SCREENS_PRIMARY_HEIGHT), "the rest of the group is not sent")
+
+
+func test_collect_settings_and_earlier_events() -> void:
+	DeviceEnvironment.display = FakeDisplay.new()
+	var client := _client({"base_url": "http://127.0.0.1:1"})
+	client.event("Stored")
+	client.free()
+	client = Client.new()
+	add_child(client)
+	client.event("Early")
+	_check(client.initialize(_options(_all_collect_settings(false))), "initialize")
+	await _flush(client)
+	for group: Array in COLLECT_GROUPS.values():
+		for key: String in group:
+			_check(_find("Stored").has(key), "'%s' stays in stored events" % key)
+			_check(not _find("Early").has(key), "'%s' is not added to buffered events" % key)
+	client.free()
+
+
+func _all_collect_settings(enabled: bool) -> Dictionary:
+	var result := {}
+	for setting: String in COLLECT_GROUPS:
+		result[setting] = enabled
+	return result
+
+
+## Sends one event with a new client and returns it as the server received it.
+func _probe(options: Dictionary = {}, parameters: Dictionary = {}) -> Dictionary:
+	_server.requests.clear()
+	var client := _client(options)
+	client.event("Probe", parameters)
+	await _flush(client)
+	client.free()
+	return _find("Probe")
+
+
+func _missing_keys(from: Dictionary, other: Dictionary) -> Array:
+	return _sorted(from.keys().filter(func(key: String) -> bool: return not other.has(key)))
+
+
+func _sorted(values: Array) -> Array:
+	var result := values.duplicate()
+	result.sort()
+	return result
+
+
 func _options(overrides: Dictionary = {}) -> Dictionary:
 	var options := {
 		"app_id": "APP", "namespace": "test.ns", "base_url": "http://127.0.0.1:%d/" % _server.port,
@@ -457,3 +599,32 @@ func _check(condition: bool, message: String) -> void:
 	if not condition:
 		_failures += 1
 		printerr("FAILED %s: %s" % [_current, message])
+
+
+## Stands in for DisplayServer, which has no screen and no color scheme in headless mode.
+class FakeDisplay:
+	var calls := 0
+
+	func is_dark_mode_supported() -> bool:
+		calls += 1
+		return true
+
+	func is_dark_mode() -> bool:
+		calls += 1
+		return true
+
+	func get_primary_screen() -> int:
+		calls += 1
+		return 0
+
+	func screen_get_size(_screen: int) -> Vector2i:
+		calls += 1
+		return Vector2i(3000, 2000)
+
+	func screen_get_scale(_screen: int) -> float:
+		calls += 1
+		return 2.0
+
+	func get_screen_count() -> int:
+		calls += 1
+		return 2
