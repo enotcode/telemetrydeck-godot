@@ -4,7 +4,7 @@ extends RefCounted
 const Params := preload("../params.gd")
 
 const SDK_NAME := "GodotSDK"
-const SDK_VERSION := "0.1.0"
+const SDK_VERSION := "0.1.1"
 
 const WEB_HOSTS := {
 	"web_android": "Android",
