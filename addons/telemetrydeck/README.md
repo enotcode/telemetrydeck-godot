@@ -11,7 +11,7 @@ Requires Godot 4.3 or newer.
 
 ## Installation
 
-1. Copy `addons/telemetrydeck` into the `addons` folder of your project.
+1. Download the plugin from the [Godot Asset Store](https://store.godotengine.org/asset/enotcode/telemetrydeck/) or this [repository](https://github.com/enotcode/telemetrydeck-godot), and copy `addons/telemetrydeck` into the `addons` folder of your project.
 2. Enable **TelemetryDeck** in _Project > Project Settings > Plugins_.
 3. Set **App ID** and **Namespace** in _Project > Project Settings > General > TelemetryDeck > Config_. The app ID is in your [TelemetryDeck dashboard](https://dashboard.telemetrydeck.com/), the namespace of your organization is on its [namespace page](https://dashboard.telemetrydeck.com/namespace). Copy it exactly, for example `com.example`.
 
