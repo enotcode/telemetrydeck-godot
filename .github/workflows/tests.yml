@@ -22,6 +22,12 @@ jobs:
         run: |
           cmp README.md addons/telemetrydeck/README.md
           cmp LICENSE addons/telemetrydeck/LICENSE
+      - name: Check that the plugin and SDK versions match
+        run: |
+          plugin=$(sed -n 's/^version="\(.*\)"$/\1/p' addons/telemetrydeck/plugin.cfg)
+          sdk=$(sed -n 's/^const SDK_VERSION := "\(.*\)"$/\1/p' addons/telemetrydeck/internal/environment.gd)
+          echo "plugin.cfg: $plugin, environment.gd: $sdk"
+          test -n "$plugin" && test "$plugin" = "$sdk"
       - name: Download Godot
         run: |
           curl -sSfL -o godot.zip "https://github.com/godotengine/godot/releases/download/${{ matrix.godot }}-stable/Godot_v${{ matrix.godot }}-stable_linux.x86_64.zip"
