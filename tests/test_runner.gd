@@ -217,20 +217,42 @@ func test_sending_in_the_background_fails() -> void:
 	_server.start_thread()
 	client.notification(NOTIFICATION_APPLICATION_PAUSED)
 	_equal(client.get_pending_count(), 2)
-	# Not tried again right after a failure.
+	_equal(_server.requests.size(), 1)
+	# The next time, it is tried again without waiting for the retry delay.
 	client.notification(NOTIFICATION_APPLICATION_RESUMED)
 	client.notification(NOTIFICATION_APPLICATION_PAUSED)
-	_server.stop_thread()
-	_equal(_server.requests.size(), 1)
-	client.free()
-	client = _client()
-	_equal(client.get_pending_count(), 2)
+	_equal(client.get_pending_count(), 0)
+	_equal(_server.requests.size(), 2)
 
+	# Unless the server asked for a delay.
+	client.notification(NOTIFICATION_APPLICATION_RESUMED)
+	_server.responses = [{"status": 503, "headers": ["Retry-After: 60"]}]
+	client.event("Later")
+	for i in 2:
+		client.notification(NOTIFICATION_APPLICATION_PAUSED)
+		client.notification(NOTIFICATION_APPLICATION_RESUMED)
+	_server.stop_thread()
+	_equal(_server.requests.size(), 3)
+	_equal(client.get_pending_count(), 1)
+	client.free()
+
+
+func test_background_time_limits() -> void:
+	var client := _client()
 	_server.silent = true
 	var start := Time.get_ticks_msec()
 	client.notification(NOTIFICATION_APPLICATION_PAUSED)
 	var elapsed := Time.get_ticks_msec() - start
 	_check(elapsed >= 2900 and elapsed < 3500, "stops after 3 seconds, took %d ms" % elapsed)
+	_equal(client.get_pending_count(), 2)
+	client.free()
+
+	# The server never answers the TLS handshake, so there is no connection.
+	client = _client({"base_url": "https://127.0.0.1:%d" % _server.port})
+	start = Time.get_ticks_msec()
+	client.notification(NOTIFICATION_APPLICATION_PAUSED)
+	elapsed = Time.get_ticks_msec() - start
+	_check(elapsed >= 1900 and elapsed < 2500, "connecting stops after 2 seconds, took %d ms" % elapsed)
 	_equal(client.get_pending_count(), 2)
 	client.free()
 

@@ -32,6 +32,9 @@ const MAX_BACKOFF := 300.0
 const REQUEST_TIMEOUT_MSEC := 30_000
 # iOS kills a game that needs more than about 5 seconds to enter the background.
 const BACKGROUND_SEND_MSEC := 3000
+# Without a connection by then, nothing is sent. This leaves time for the response: if that is
+# missed, the events are sent twice.
+const BACKGROUND_CONNECT_MSEC := 2000
 # Small enough for the send buffer of the system: writing more could block without a time limit.
 const BACKGROUND_BATCH_BYTES := 64 * 1024
 const SAVE_INTERVAL_MSEC := 2000
@@ -375,17 +378,20 @@ func _enter_background() -> void:
 ## this blocks. The events are on disk by now, in case the system closes the game meanwhile.
 func _send_in_background() -> void:
 	var ticks := Time.get_ticks_msec()
-	# After a failure, the device is probably offline.
-	if _disabled or _sending > 0 or _failures > 0 or ticks < _paused_until_msec:
+	if _disabled or _sending > 0 or ticks < _paused_until_msec:
 		return
 	var deadline := ticks + BACKGROUND_SEND_MSEC
-	while _failures == 0 and _queue.has_waiting() and Time.get_ticks_msec() < deadline:
+	var connect_deadline := ticks + BACKGROUND_CONNECT_MSEC
+	# Also tried after earlier failures, because the device may be online again.
+	while _queue.has_waiting() and Time.get_ticks_msec() < connect_deadline:
 		var batch := _queue.take_batch(BACKGROUND_BATCH_BYTES)
 		if batch.is_empty():
 			return
 		_sending = batch.size()
-		var response := BlockingRequest.post(_url(), REQUEST_HEADERS, _body(batch), deadline)
+		var response := BlockingRequest.post(_url(), REQUEST_HEADERS, _body(batch), connect_deadline, deadline)
 		_on_request_completed(response[0], response[1], response[2], response[3])
+		if _failures > 0:
+			return
 
 
 func _enter_foreground() -> void:

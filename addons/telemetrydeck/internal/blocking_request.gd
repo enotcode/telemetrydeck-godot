@@ -4,15 +4,18 @@ extends RefCounted
 const POLL_INTERVAL_MSEC := 5
 
 
-## Blocks until there is a response or [param deadline_msec] is reached, in ticks.
+## Blocks until there is a response or a deadline is reached. Deadlines are in ticks. Nothing is sent
+## if there is no connection by [param connect_deadline_msec].
 ## Returns the arguments of [signal HTTPRequest.request_completed].
-static func post(url: String, headers: PackedStringArray, body: String, deadline_msec: int) -> Array:
+static func post(
+	url: String, headers: PackedStringArray, body: String, connect_deadline_msec: int, deadline_msec: int
+) -> Array:
 	var target := parse_url(url)
 	var client := HTTPClient.new()
 	var tls: TLSOptions = TLSOptions.client() if target["tls"] else null
 	if client.connect_to_host(target["host"], target["port"], tls) != OK:
 		return _failure(HTTPRequest.RESULT_CANT_CONNECT)
-	if not _wait_while(client, [HTTPClient.STATUS_RESOLVING, HTTPClient.STATUS_CONNECTING], deadline_msec):
+	if not _wait_while(client, [HTTPClient.STATUS_RESOLVING, HTTPClient.STATUS_CONNECTING], connect_deadline_msec):
 		return _failure(HTTPRequest.RESULT_TIMEOUT)
 	if client.get_status() != HTTPClient.STATUS_CONNECTED:
 		return _failure(HTTPRequest.RESULT_CANT_CONNECT)
