@@ -31,6 +31,8 @@ Names may only contain `A-Z`, `a-z`, digits, `.`, `_` and `-`; other characters 
 
 Events are sent at most every 10 seconds, in batches of up to 100. `TelemetryDeck.flush()` sends them right away.
 
+On Android and iOS, waiting events are also sent when the game goes to the background. This can take up to 3 seconds, during which the game is blocked. Events that your game sends in response to `NOTIFICATION_APPLICATION_PAUSED` come too late for this: use `NOTIFICATION_APPLICATION_FOCUS_OUT` instead.
+
 ### Events do not show up?
 
 - **Test Mode:** events from debug builds, including games started from the editor, are only visible if Test Mode is turned on in the dashboard.

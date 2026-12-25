@@ -11,6 +11,7 @@ const DeviceEnvironment := preload("res://addons/telemetrydeck/internal/environm
 const Params := preload("res://addons/telemetrydeck/params.gd")
 const Events := preload("res://addons/telemetrydeck/events.gd")
 const Settings := preload("res://addons/telemetrydeck/internal/settings.gd")
+const BlockingRequest := preload("res://addons/telemetrydeck/internal/blocking_request.gd")
 const ExportChecks := preload("res://addons/telemetrydeck/internal/export_checks.gd")
 
 ## The parameters that each setting turns off. Written out, so a change in the SDK is noticed.
@@ -171,14 +172,14 @@ func test_background() -> void:
 	var id := client.get_session_id()
 	client.start_duration_event("Level")
 	client.start_duration_event("Total", {}, true)
-	client.notification(NOTIFICATION_APPLICATION_PAUSED)
+	_pause(client)
 	client.time_offset += 100.0
 	client.notification(NOTIFICATION_APPLICATION_RESUMED)
 	_equal(client.get_session_id(), id)
 	client.time_offset += 10.0
 	client.stop_and_send_duration_event("Level", {"Level.number": 1})
 	client.stop_and_send_duration_event("Total")
-	client.notification(NOTIFICATION_APPLICATION_PAUSED)
+	_pause(client)
 	client.time_offset += 301.0
 	client.notification(NOTIFICATION_APPLICATION_RESUMED)
 	_check(client.get_session_id() != id, "new session after 5 minutes")
@@ -187,6 +188,71 @@ func test_background() -> void:
 	_check(absf(_find("Total")["floatValue"] - 110.0) < 1.0, "background time included")
 	_equal(_find("Level")[Params.SIGNAL_DURATION_IN_SECONDS], _find("Level")["floatValue"])
 	client.free()
+
+
+func test_events_are_sent_in_the_background() -> void:
+	var client := _client()
+	client.event("Last", {"text": "x".repeat(40_000)})
+	client.event("Second.batch", {"text": "ж".repeat(20_000)})
+	_pause(client)
+	_equal(client.get_pending_count(), 0)
+	_equal(_server.requests.size(), 2)
+	_equal(_server.events().size(), 4)
+	_check(_server.requests[0]["head"].begins_with("POST /v3/test.ns/ HTTP/1.1"), "path")
+	_check(_server.requests[0]["head"].to_lower().contains("content-type: application/json"), "content type")
+	_check(not FileAccess.file_exists(_directory.path_join("events.jsonl")), "not sent again after a restart")
+
+	client.notification(NOTIFICATION_APPLICATION_RESUMED)
+	client.event("Afterwards")
+	await _flush(client)
+	_equal(_server.events().size(), 5)
+	client.free()
+
+
+func test_sending_in_the_background_fails() -> void:
+	_server.responses = [{"status": 503}]
+	var client := _client()
+	_server.start_thread()
+	client.notification(NOTIFICATION_APPLICATION_PAUSED)
+	_equal(client.get_pending_count(), 2)
+	# Not tried again right after a failure.
+	client.notification(NOTIFICATION_APPLICATION_RESUMED)
+	client.notification(NOTIFICATION_APPLICATION_PAUSED)
+	_server.stop_thread()
+	_equal(_server.requests.size(), 1)
+	client.free()
+	client = _client()
+	_equal(client.get_pending_count(), 2)
+
+	_server.silent = true
+	var start := Time.get_ticks_msec()
+	client.notification(NOTIFICATION_APPLICATION_PAUSED)
+	var elapsed := Time.get_ticks_msec() - start
+	_check(elapsed >= 2900 and elapsed < 3500, "stops after 3 seconds, took %d ms" % elapsed)
+	_equal(client.get_pending_count(), 2)
+	client.free()
+
+
+func test_background_leaves_running_request_alone() -> void:
+	var client := _client()
+	client.flush()
+	client._process(0.0)
+	client.event("Later")
+	client.notification(NOTIFICATION_APPLICATION_PAUSED)
+	client._timeout_msec = 0
+	client.notification(NOTIFICATION_APPLICATION_RESUMED)
+	await client.events_sent
+	await get_tree().process_frame
+	await _flush(client)
+	_equal(_server.events().size(), 3)
+	client.free()
+
+
+func test_parse_url() -> void:
+	_equal(BlockingRequest.parse_url("https://a.example/v3/ns/"), {"tls": true, "host": "a.example", "port": 443, "path": "/v3/ns/"})
+	_equal(BlockingRequest.parse_url("http://a.example:81/x/v3/ns/"), {"tls": false, "host": "a.example", "port": 81, "path": "/x/v3/ns/"})
+	_equal(BlockingRequest.parse_url("http://[::1]/v3/ns/"), {"tls": false, "host": "::1", "port": 80, "path": "/v3/ns/"})
+	_equal(BlockingRequest.parse_url("http://[::1]:81/v3/ns/")["port"], 81)
 
 
 func test_durations_survive_restart() -> void:
@@ -219,7 +285,7 @@ func test_durations_after_closing_in_the_background() -> void:
 	var client := _client()
 	client.start_duration_event("Level")
 	client.time_offset += 10.0
-	client.notification(NOTIFICATION_APPLICATION_PAUSED)
+	_pause(client)
 	client.time_offset += 100.0
 	# Saves the state while the game is in the background.
 	client.new_session()
@@ -649,6 +715,13 @@ func _client(overrides: Dictionary = {}, time_offset: float = 0.0) -> Client:
 	add_child(client)
 	_check(client.initialize(_options(overrides)), "initialize")
 	return client
+
+
+## The game is blocked while it sends events in the background, so the server needs a thread.
+func _pause(client: Client) -> void:
+	_server.start_thread()
+	client.notification(NOTIFICATION_APPLICATION_PAUSED)
+	_server.stop_thread()
 
 
 func _flush(client: Client) -> void:

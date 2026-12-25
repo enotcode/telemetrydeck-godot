@@ -35,10 +35,19 @@ func add(line: String) -> void:
 	_trim()
 
 
-func take_batch() -> PackedStringArray:
+## With [param max_bytes], the batch is empty if even the first event is larger.
+func take_batch(max_bytes: int = 0) -> PackedStringArray:
 	assert(_in_flight.is_empty())
-	_in_flight = _events.slice(0, BATCH_SIZE)
-	_events = _events.slice(BATCH_SIZE)
+	var count := mini(_events.size(), BATCH_SIZE)
+	if max_bytes > 0:
+		var bytes := 0
+		for i in count:
+			bytes += _events[i].to_utf8_buffer().size() + 1
+			if bytes > max_bytes:
+				count = i
+				break
+	_in_flight = _events.slice(0, count)
+	_events = _events.slice(count)
 	return _in_flight
 
 

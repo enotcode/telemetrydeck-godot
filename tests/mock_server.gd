@@ -10,6 +10,8 @@ var silent := false
 
 var _server := TCPServer.new()
 var _clients: Array[Dictionary] = []
+var _thread: Thread
+var _stop_thread := false
 
 
 func _ready() -> void:
@@ -24,7 +26,29 @@ func events() -> Array:
 	return result
 
 
+## Answers from a thread, for requests that block the main loop.
+func start_thread() -> void:
+	set_process(false)
+	_thread = Thread.new()
+	_thread.start(func() -> void:
+		while not _stop_thread:
+			_serve()
+			OS.delay_msec(1)
+	)
+
+
+func stop_thread() -> void:
+	_stop_thread = true
+	_thread.wait_to_finish()
+	_stop_thread = false
+	set_process(true)
+
+
 func _process(_delta: float) -> void:
+	_serve()
+
+
+func _serve() -> void:
 	while _server.is_connection_available():
 		_clients.append({"peer": _server.take_connection(), "data": PackedByteArray()})
 	for client in _clients.duplicate():

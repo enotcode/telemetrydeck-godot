@@ -20,6 +20,7 @@ const EventQueueScript := preload("internal/event_queue.gd")
 const SessionScript := preload("internal/session.gd")
 const DeviceEnvironment := preload("internal/environment.gd")
 const Durations := preload("internal/durations.gd")
+const BlockingRequest := preload("internal/blocking_request.gd")
 
 const ERROR_CATEGORY_THROWN_EXCEPTION := "thrown-exception"
 const ERROR_CATEGORY_USER_INPUT := "user-input"
@@ -28,8 +29,14 @@ const ERROR_CATEGORY_APP_STATE := "app-state"
 const MAX_BUFFERED_EVENTS := 1000
 const MAX_BACKOFF := 300.0
 const REQUEST_TIMEOUT_MSEC := 30_000
+# iOS kills a game that needs more than about 5 seconds to enter the background.
+const BACKGROUND_SEND_MSEC := 3000
+# Small enough for the send buffer of the system: writing more could block without a time limit.
+const BACKGROUND_BATCH_BYTES := 64 * 1024
 const SAVE_INTERVAL_MSEC := 2000
 const CHECKPOINT_INTERVAL_MSEC := 60_000
+
+const REQUEST_HEADERS: PackedStringArray = ["Content-Type: application/json; charset=utf-8"]
 
 # Statuses for which sending the same batch again cannot succeed.
 const PERMANENT_FAILURES: Array[int] = [400, 401, 403, 404, 413, 422, 501, 505]
@@ -346,6 +353,7 @@ func _notification(what: int) -> void:
 	match what:
 		NOTIFICATION_APPLICATION_PAUSED:
 			_enter_background()
+			_send_in_background()
 		NOTIFICATION_APPLICATION_RESUMED:
 			_enter_foreground()
 		NOTIFICATION_EXIT_TREE:
@@ -362,7 +370,27 @@ func _enter_background() -> void:
 	_save_state()
 
 
+## Sends what is left, because the player may never come back. The main loop is already stopped, so
+## this blocks. The events are on disk by now, in case the system closes the game meanwhile.
+func _send_in_background() -> void:
+	var ticks := Time.get_ticks_msec()
+	# After a failure, the device is probably offline.
+	if _disabled or _sending > 0 or _failures > 0 or ticks < _paused_until_msec:
+		return
+	var deadline := ticks + BACKGROUND_SEND_MSEC
+	while _failures == 0 and _queue.has_waiting() and Time.get_ticks_msec() < deadline:
+		var batch := _queue.take_batch(BACKGROUND_BATCH_BYTES)
+		if batch.is_empty():
+			return
+		_sending = batch.size()
+		var response := BlockingRequest.post(_url(), REQUEST_HEADERS, _body(batch), deadline)
+		_on_request_completed(response[0], response[1], response[2], response[3])
+
+
 func _enter_foreground() -> void:
+	if _sending > 0:
+		# The request could not continue in the background, but its response may have arrived.
+		_timeout_msec = Time.get_ticks_msec() + REQUEST_TIMEOUT_MSEC
 	if _background_since >= 0.0:
 		var away := maxf(0.0, _now() - _background_since)
 		_background_since = -1.0
@@ -466,11 +494,17 @@ func _send_batch() -> void:
 	var batch := _queue.take_batch()
 	_sending = batch.size()
 	_timeout_msec = Time.get_ticks_msec() + REQUEST_TIMEOUT_MSEC
-	var url := "%s/v3/%s/" % [_config["base_url"], _config["namespace"]]
-	var headers := PackedStringArray(["Content-Type: application/json; charset=utf-8"])
-	var error := _http.request(url, headers, HTTPClient.METHOD_POST, "[" + ",".join(batch) + "]")
+	var error := _http.request(_url(), REQUEST_HEADERS, HTTPClient.METHOD_POST, _body(batch))
 	if error != OK:
 		_batch_failed(error_string(error))
+
+
+func _url() -> String:
+	return "%s/v3/%s/" % [_config["base_url"], _config["namespace"]]
+
+
+func _body(batch: PackedStringArray) -> String:
+	return "[" + ",".join(batch) + "]"
 
 
 func _on_request_completed(result: int, status: int, headers: PackedStringArray, body: PackedByteArray) -> void:

@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- On Android and iOS, waiting events are sent when the game goes to the background, instead of on the next start.
 - Running duration events survive a restart of the game. The time while it is closed is not counted, unless the duration includes background time.
 - Exporting the game prints a warning if the App ID or namespace is missing, or the `INTERNET` permission is off on Android.
 
