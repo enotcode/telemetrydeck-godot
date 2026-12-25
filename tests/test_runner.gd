@@ -12,6 +12,7 @@ const Params := preload("res://addons/telemetrydeck/params.gd")
 const Events := preload("res://addons/telemetrydeck/events.gd")
 const Settings := preload("res://addons/telemetrydeck/internal/settings.gd")
 const BlockingRequest := preload("res://addons/telemetrydeck/internal/blocking_request.gd")
+const SafeFile := preload("res://addons/telemetrydeck/internal/safe_file.gd")
 const ExportChecks := preload("res://addons/telemetrydeck/internal/export_checks.gd")
 
 ## The parameters that each setting turns off. Written out, so a change in the SDK is noticed.
@@ -351,6 +352,40 @@ func test_damaged_files() -> void:
 	var types := _server.events().map(func(event: Dictionary) -> String: return event["type"])
 	_check("Good" in types and "New" in types, "valid events are kept")
 	_equal(types.size(), 4)
+	client.free()
+
+
+func test_full_disk() -> void:
+	var state_path := _directory.path_join("state.json")
+	var events_path := _directory.path_join("events.jsonl")
+	var client := _client({"default_user": ""})
+	client._queue.save()
+	var state := FileAccess.get_file_as_string(state_path)
+	var events := FileAccess.get_file_as_string(events_path)
+	_check(state.contains(client._device_id) and events.count("\n") == 2, "stored before")
+
+	SafeFile.capacity = 20
+	client.event("While.full")
+	client._queue.save()
+	_equal(FileAccess.get_file_as_string(events_path), events)
+	client._queue._needs_rewrite = true
+	client._queue.save()
+	_equal(FileAccess.get_file_as_string(events_path), events)
+	client.start_duration_event("Level")
+	_equal(FileAccess.get_file_as_string(state_path), state)
+	_check(not FileAccess.file_exists(state_path + ".tmp"), "incomplete file deleted")
+
+	# There is space again.
+	SafeFile.capacity = -1
+	client._queue._needs_rewrite = false
+	client._queue.save()
+	_check(FileAccess.get_file_as_string(events_path).begins_with(events), "appended")
+	_equal(FileAccess.get_file_as_string(events_path).count("\n"), 3)
+	client.free()
+	client = _client({"default_user": ""})
+	_equal(client.get_pending_count(), 3)
+	await _flush(client)
+	_find("While.full")
 	client.free()
 
 

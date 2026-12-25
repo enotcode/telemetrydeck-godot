@@ -5,6 +5,7 @@ extends RefCounted
 ## Events that are being sent stay in the file until the server has confirmed them.
 
 const Ingest := preload("ingest.gd")
+const SafeFile := preload("safe_file.gd")
 
 const BATCH_SIZE := 100
 
@@ -113,30 +114,14 @@ func _trim() -> void:
 
 
 func _append() -> void:
-	var mode := FileAccess.READ_WRITE if FileAccess.file_exists(_path) else FileAccess.WRITE
-	var file := FileAccess.open(_path, mode)
-	if file == null:
-		return
-	file.seek_end()
-	for line in _unsaved:
-		file.store_line(line)
-	file.close()
-	_unsaved = []
+	if SafeFile.append(_path, _unsaved):
+		_unsaved = []
 
 
 func _rewrite() -> void:
 	if size() == 0:
 		clear()
 		return
-	var temporary := _path + ".tmp"
-	var file := FileAccess.open(temporary, FileAccess.WRITE)
-	if file == null:
-		return
-	for line in _in_flight:
-		file.store_line(line)
-	for line in _events:
-		file.store_line(line)
-	file.close()
-	if DirAccess.rename_absolute(temporary, _path) == OK:
+	if SafeFile.replace(_path, _in_flight + _events):
 		_unsaved = []
 		_needs_rewrite = false

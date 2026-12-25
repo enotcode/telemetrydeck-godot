@@ -20,6 +20,7 @@ const EventQueueScript := preload("internal/event_queue.gd")
 const SessionScript := preload("internal/session.gd")
 const DeviceEnvironment := preload("internal/environment.gd")
 const Durations := preload("internal/durations.gd")
+const SafeFile := preload("internal/safe_file.gd")
 const BlockingRequest := preload("internal/blocking_request.gd")
 
 const ERROR_CATEGORY_THROWN_EXCEPTION := "thrown-exception"
@@ -582,15 +583,8 @@ func _save_state() -> void:
 	# In the background, the game was last in the foreground when it left.
 	var seen_at := _background_since if _background_since >= 0.0 else _now()
 	state["durations"] = Durations.to_state(_durations, seen_at)
-	# Written to a second file first, so a crash cannot leave a half-written state behind.
-	var temporary := _state_path + ".tmp"
-	var file := FileAccess.open(temporary, FileAccess.WRITE)
-	if file == null:
-		_log("Cannot write to %s" % temporary)
-		return
-	file.store_string(JSON.stringify(state))
-	file.close()
-	DirAccess.rename_absolute(temporary, _state_path)
+	if not SafeFile.replace(_state_path, [JSON.stringify(state)]):
+		_log("Cannot write to %s" % _state_path)
 
 
 ## Before initialize(), the stored state is not loaded yet and must not be overwritten.
