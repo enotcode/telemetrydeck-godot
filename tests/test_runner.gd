@@ -301,7 +301,9 @@ func test_durations_survive_restart() -> void:
 	_equal(_server.events().filter(func(event: Dictionary) -> bool: return event["type"] == "Cancelled").size(), 0)
 	var body: String = _server.requests[-1]["body"]
 	_check(body.contains('"Level.number":3,') or body.contains('"Level.number":3}'), "integer stays an integer")
-	_check(body.contains('"Level.ratio":2.0'), "float stays a float")
+	# Godot 4.3 writes 2.0 as 2, later versions as 2.0.
+	var ratio := '"Level.ratio":' + JSON.stringify(2.0)
+	_check(body.contains(ratio + ",") or body.contains(ratio + "}"), "float stays a float")
 	client.free()
 
 
