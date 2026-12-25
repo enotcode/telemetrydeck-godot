@@ -40,6 +40,13 @@ static func append(path: String, lines: PackedStringArray) -> bool:
 	return false
 
 
+## Also deletes the second file, which is left behind if the game crashed while replacing the first.
+static func remove(path: String) -> void:
+	for file_path: String in [path, path + ".tmp"]:
+		if FileAccess.file_exists(file_path):
+			DirAccess.remove_absolute(file_path)
+
+
 ## Returns the number of bytes that the file should have received.
 static func _store(file: FileAccess, lines: PackedStringArray) -> int:
 	var total := 0

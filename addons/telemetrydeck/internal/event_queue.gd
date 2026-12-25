@@ -101,8 +101,7 @@ func clear() -> void:
 	_unsaved = []
 	_needs_rewrite = false
 	_unchecked = 0
-	if FileAccess.file_exists(_path):
-		DirAccess.remove_absolute(_path)
+	SafeFile.remove(_path)
 
 
 func load_from_disk() -> void:

@@ -583,6 +583,25 @@ func test_disabling() -> void:
 	client.free()
 
 
+func test_disabling_deletes_leftover_file() -> void:
+	DirAccess.make_dir_recursive_absolute(_directory)
+	var path := _directory.path_join("events.jsonl.tmp")
+	# The game crashed while it was writing this file.
+	_write("events.jsonl.tmp", '{"type":"Secret"}\n')
+	var client := _client()
+	client.set_analytics_disabled(true)
+	_check(not FileAccess.file_exists(path), "deleted when disabled")
+	client.free()
+
+	_write("events.jsonl.tmp", '{"type":"Secret"}\n')
+	client = Client.new()
+	add_child(client)
+	client.set_analytics_disabled(true)
+	client.initialize(_options())
+	_check(not FileAccess.file_exists(path), "deleted when disabled before initialize()")
+	client.free()
+
+
 func test_disabled_before_initialize() -> void:
 	var client := Client.new()
 	add_child(client)
