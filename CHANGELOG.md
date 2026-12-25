@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.2.0
 
 - Fixed: a full disk could damage the stored events and the identifier of the player.
 - Fixed: a damaged event in the stored queue could make the server reject up to 100 others.
