@@ -11,6 +11,7 @@ const DeviceEnvironment := preload("res://addons/telemetrydeck/internal/environm
 const Params := preload("res://addons/telemetrydeck/params.gd")
 const Events := preload("res://addons/telemetrydeck/events.gd")
 const Settings := preload("res://addons/telemetrydeck/internal/settings.gd")
+const ExportChecks := preload("res://addons/telemetrydeck/internal/export_checks.gd")
 
 ## The parameters that each setting turns off. Written out, so a change in the SDK is noticed.
 const COLLECT_GROUPS := {
@@ -513,6 +514,31 @@ func test_collect_settings_and_earlier_events() -> void:
 			_check(_find("Stored").has(key), "'%s' stays in stored events" % key)
 			_check(not _find("Early").has(key), "'%s' is not added to buffered events" % key)
 	client.free()
+
+
+func test_export_checks() -> void:
+	var keys := ["app_id", "namespace", "auto_initialize"]
+	var before := keys.map(func(key: String) -> Variant: return Settings.value(key))
+	_configure("APP", "com.example", true)
+	_equal(ExportChecks.problems(false, false).size(), 0)
+	_equal(ExportChecks.problems(true, true).size(), 0)
+	_equal(ExportChecks.problems(true, false).size(), 1)
+	_configure(" ", "", true)
+	_equal(ExportChecks.problems(false, false).size(), 2)
+	_configure("APP", "com example", true)
+	_equal(ExportChecks.problems(false, false).size(), 1)
+	# The game passes the values to initialize() itself.
+	_configure("", "", false)
+	_equal(ExportChecks.problems(false, false).size(), 0)
+	_equal(ExportChecks.problems(true, false).size(), 1)
+	for i in keys.size():
+		ProjectSettings.set_setting(Settings.PREFIX + keys[i], before[i])
+
+
+func _configure(app_id: String, namespace_text: String, auto_initialize: bool) -> void:
+	ProjectSettings.set_setting(Settings.PREFIX + "app_id", app_id)
+	ProjectSettings.set_setting(Settings.PREFIX + "namespace", namespace_text)
+	ProjectSettings.set_setting(Settings.PREFIX + "auto_initialize", auto_initialize)
 
 
 func _all_collect_settings(enabled: bool) -> Dictionary:

@@ -17,6 +17,8 @@ Requires Godot 4.3 or newer.
 
 **Android:** also enable the `INTERNET` permission in the export preset.
 
+When you export the game, the plugin prints a warning if this permission, the App ID or the namespace is missing. The last two are not checked if **Auto Initialize** is off.
+
 ## Sending events
 
 ```gdscript
