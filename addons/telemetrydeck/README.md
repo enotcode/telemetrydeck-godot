@@ -46,7 +46,7 @@ TelemetryDeck.start_duration_event("Level.completed")
 TelemetryDeck.stop_and_send_duration_event("Level.completed", {"Level.number": 3})
 ```
 
-Time in the background is not counted unless you pass `true` as the third argument of `start_duration_event`. Running durations are lost when the game is closed.
+Running durations are stored, so you can stop them after the game was closed and started again. Time in the background, or while the game is closed, is not counted unless you pass `true` as the third argument of `start_duration_event`. A duration runs until you stop or cancel it, or turn analytics off.
 
 ### Navigation and errors
 
@@ -97,7 +97,7 @@ You can turn off some of these parameters in the project settings or in `initial
 - The settings also apply to events recorded before `initialize()`.
 - Events that are already stored on the device are not changed. After an update that turns off a group, events left over from the previous version are still sent with these parameters.
 
-Do not put personal data into event names, parameters or error messages: they are sent as they are. Unsent events and session history are stored unencrypted in `user://telemetrydeck`.
+Do not put personal data into event names, parameters or error messages: they are sent as they are. Unsent events, session history and running durations with their parameters are stored unencrypted in `user://telemetrydeck`.
 
 You are responsible for the privacy policy, the store privacy forms and any consent your game needs.
 
@@ -153,7 +153,7 @@ The other keys are `default_user`, `event_prefix`, `parameter_prefix`, `transmit
 - **Several instances** of the game on one device share the same files and can lose or repeat events.
 - **Web:** the server must allow cross-origin requests. TelemetryDeck's server does; if you use your own, enable CORS for `POST` with the `Content-Type` header.
 
-Not included yet: heartbeat events, helpers for purchases and other presets, accessibility parameters, build number and bundle identifier, sizes of secondary screens, durations that survive a restart, and a mode without local storage.
+Not included yet: heartbeat events, helpers for purchases and other presets, accessibility parameters, build number and bundle identifier, sizes of secondary screens, and a mode without local storage.
 
 ## Development
 

@@ -19,6 +19,7 @@ const Ingest := preload("internal/ingest.gd")
 const EventQueueScript := preload("internal/event_queue.gd")
 const SessionScript := preload("internal/session.gd")
 const DeviceEnvironment := preload("internal/environment.gd")
+const Durations := preload("internal/durations.gd")
 
 const ERROR_CATEGORY_THROWN_EXCEPTION := "thrown-exception"
 const ERROR_CATEGORY_USER_INPUT := "user-input"
@@ -142,6 +143,9 @@ func initialize(options: Dictionary = {}) -> bool:
 	var state := _load_state()
 	_device_id = str(state.get("device_id", ""))
 	_session = SessionScript.new(state, _now)
+	# Before anything saves the state again. Durations started before initialize() win.
+	if not (_disabled or _discard_stored_events):
+		_durations.merge(Durations.from_state(state.get("durations"), _now()))
 
 	_http = HTTPRequest.new()
 	# Godot would repeat the request as a GET without the events, which then seem to be delivered.
@@ -156,6 +160,9 @@ func initialize(options: Dictionary = {}) -> bool:
 		_queue.load_from_disk()
 	if not _disabled:
 		_begin_tracking(not _discard_stored_events)
+	else:
+		# Deletes durations from earlier starts.
+		_save_state()
 
 	var buffered := _buffer
 	_buffer = []
@@ -277,7 +284,8 @@ func error_occurred(id: String, category: String = "", message: String = "", par
 	_send(Events.ERROR_OCCURRED, all_parameters)
 
 
-## Starts measuring time for an event. Time in the background is not counted by default.
+## Starts measuring time for an event. Time in the background, or while the game is closed, is not
+## counted by default. Running durations are stored, so they survive a restart.
 func start_duration_event(event_name: String, parameters: Dictionary = {}, include_background_time: bool = false) -> void:
 	if _disabled:
 		return
@@ -287,6 +295,7 @@ func start_duration_event(event_name: String, parameters: Dictionary = {}, inclu
 		"parameters": parameters.duplicate(),
 		"include_background_time": include_background_time,
 	}
+	_save_durations()
 
 
 ## Sends an event started with [method start_duration_event], with the elapsed seconds as its value.
@@ -296,6 +305,7 @@ func stop_and_send_duration_event(event_name: String, parameters: Dictionary = {
 	_validate("", parameters)
 	var duration: Dictionary = _durations[event_name]
 	_durations.erase(event_name)
+	_save_durations()
 	var seconds := snappedf(maxf(0.0, _now() - duration["start"]), 0.001)
 	var all_parameters := {Params.SIGNAL_DURATION_IN_SECONDS: seconds}
 	all_parameters.merge(duration["parameters"], true)
@@ -304,7 +314,8 @@ func stop_and_send_duration_event(event_name: String, parameters: Dictionary = {
 
 
 func cancel_duration_event(event_name: String) -> void:
-	_durations.erase(event_name)
+	if _durations.erase(event_name):
+		_save_durations()
 
 
 func _process(_delta: float) -> void:
@@ -534,6 +545,9 @@ func _load_state() -> Dictionary:
 func _save_state() -> void:
 	var state := _session.state.duplicate()
 	state["device_id"] = _device_id
+	# In the background, the game was last in the foreground when it left.
+	var seen_at := _background_since if _background_since >= 0.0 else _now()
+	state["durations"] = Durations.to_state(_durations, seen_at)
 	# Written to a second file first, so a crash cannot leave a half-written state behind.
 	var temporary := _state_path + ".tmp"
 	var file := FileAccess.open(temporary, FileAccess.WRITE)
@@ -543,6 +557,12 @@ func _save_state() -> void:
 	file.store_string(JSON.stringify(state))
 	file.close()
 	DirAccess.rename_absolute(temporary, _state_path)
+
+
+## Before initialize(), the stored state is not loaded yet and must not be overwritten.
+func _save_durations() -> void:
+	if _initialized:
+		_save_state()
 
 
 func _find_config_problem(config: Dictionary) -> String:

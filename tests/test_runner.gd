@@ -189,6 +189,72 @@ func test_background() -> void:
 	client.free()
 
 
+func test_durations_survive_restart() -> void:
+	var client := _client()
+	client.start_duration_event("Level", {"Level.number": 3, "Level.ratio": 2.0, "Level.name": "a"})
+	client.start_duration_event("Total", {}, true)
+	client.start_duration_event("Cancelled")
+	client.start_duration_event("Stopped")
+	client.cancel_duration_event("Cancelled")
+	client.stop_and_send_duration_event("Stopped")
+	client.time_offset += 10.0
+	client.free()
+
+	client = _client({}, 1010.0)
+	client.time_offset += 5.0
+	for event_name: String in ["Level", "Total", "Cancelled", "Stopped"]:
+		client.stop_and_send_duration_event(event_name)
+	await _flush(client)
+	_check(absf(_find("Level")["floatValue"] - 15.0) < 1.0, "closed time excluded")
+	_check(absf(_find("Total")["floatValue"] - 1015.0) < 1.0, "closed time included")
+	_equal(_server.events().filter(func(event: Dictionary) -> bool: return event["type"] == "Stopped").size(), 1)
+	_equal(_server.events().filter(func(event: Dictionary) -> bool: return event["type"] == "Cancelled").size(), 0)
+	var body: String = _server.requests[-1]["body"]
+	_check(body.contains('"Level.number":3,') or body.contains('"Level.number":3}'), "integer stays an integer")
+	_check(body.contains('"Level.ratio":2.0'), "float stays a float")
+	client.free()
+
+
+func test_durations_after_closing_in_the_background() -> void:
+	var client := _client()
+	client.start_duration_event("Level")
+	client.time_offset += 10.0
+	client.notification(NOTIFICATION_APPLICATION_PAUSED)
+	client.time_offset += 100.0
+	# Saves the state while the game is in the background.
+	client.new_session()
+	# The game is killed without leaving the tree first.
+	remove_child(client)
+	client._initialized = false
+	client.free()
+
+	client = _client({}, 500.0)
+	client.stop_and_send_duration_event("Level")
+	await _flush(client)
+	_check(absf(_find("Level")["floatValue"] - 10.0) < 1.0, "background and closed time excluded")
+	client.free()
+
+
+func test_disabling_deletes_stored_durations() -> void:
+	var client := _client()
+	client.start_duration_event("Level")
+	client.free()
+
+	client = Client.new()
+	add_child(client)
+	client.set_analytics_disabled(true)
+	client.initialize(_options())
+	client.free()
+
+	client = _client()
+	client.stop_and_send_duration_event("Level")
+	# Without an event, there would be nothing to wait for.
+	client.event("Probe")
+	await _flush(client)
+	_equal(_server.events().filter(func(event: Dictionary) -> bool: return event["type"] == "Level").size(), 0)
+	client.free()
+
+
 func test_offline_events_survive_restart() -> void:
 	var client := _client({"base_url": "http://127.0.0.1:1"})
 	client.event("Offline", {"n": 7})
