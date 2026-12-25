@@ -168,8 +168,8 @@ func initialize(options: Dictionary = {}) -> bool:
 		_queue.load_from_disk()
 	if not _disabled:
 		_begin_tracking(not _discard_stored_events)
-	else:
-		# Deletes durations from earlier starts.
+	elif state.get("durations"):
+		# Deletes durations from earlier starts. Without any, no file is created before the player agrees.
 		_save_state()
 
 	var buffered := _buffer

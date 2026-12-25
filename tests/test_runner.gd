@@ -312,6 +312,7 @@ func test_disabling_deletes_stored_durations() -> void:
 	add_child(client)
 	client.set_analytics_disabled(true)
 	client.initialize(_options())
+	_check(not FileAccess.get_file_as_string(_directory.path_join("state.json")).contains("Level"), "deleted from the file")
 	client.free()
 
 	client = _client()
@@ -589,6 +590,10 @@ func test_disabled_before_initialize() -> void:
 	client.event("Ignored")
 	client.initialize(_options())
 	_equal(client.get_pending_count(), 0)
+	client.start_duration_event("Ignored")
+	client.notification(NOTIFICATION_APPLICATION_PAUSED)
+	client.notification(NOTIFICATION_APPLICATION_RESUMED)
+	_equal(DirAccess.get_files_at(_directory).size(), 0)
 	client.set_analytics_disabled(false)
 	await _flush(client)
 	_equal(_server.events().size(), 2)
