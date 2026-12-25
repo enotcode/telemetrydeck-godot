@@ -493,6 +493,8 @@ func _prefixed(parameters: Dictionary) -> Dictionary:
 
 func _send_batch() -> void:
 	var batch := _queue.take_batch()
+	if batch.is_empty():
+		return
 	_sending = batch.size()
 	_timeout_msec = Time.get_ticks_msec() + REQUEST_TIMEOUT_MSEC
 	var error := _http.request(_url(), REQUEST_HEADERS, HTTPClient.METHOD_POST, _body(batch))

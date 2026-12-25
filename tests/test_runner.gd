@@ -13,6 +13,7 @@ const Events := preload("res://addons/telemetrydeck/events.gd")
 const Settings := preload("res://addons/telemetrydeck/internal/settings.gd")
 const BlockingRequest := preload("res://addons/telemetrydeck/internal/blocking_request.gd")
 const SafeFile := preload("res://addons/telemetrydeck/internal/safe_file.gd")
+const EventQueueScript := preload("res://addons/telemetrydeck/internal/event_queue.gd")
 const ExportChecks := preload("res://addons/telemetrydeck/internal/export_checks.gd")
 
 ## The parameters that each setting turns off. Written out, so a change in the SDK is noticed.
@@ -353,6 +354,41 @@ func test_damaged_files() -> void:
 	_check("Good" in types and "New" in types, "valid events are kept")
 	_equal(types.size(), 4)
 	client.free()
+
+
+func test_damaged_event_does_not_affect_others() -> void:
+	DirAccess.make_dir_recursive_absolute(_directory)
+	# The second line was cut off and continued with another event.
+	_write("events.jsonl", '{"type":"First"}\n{"type":"Cut{"type":"Lost"}\n{"type":"Third"}\n')
+	var client := _client()
+	client.event("New")
+	_server.responses = [{"status": 503}]
+	client.flush()
+	await _next_failure(client)
+	await _flush(client)
+	var types := _server.events().slice(-5).map(func(event: Dictionary) -> String: return event["type"])
+	_equal(types, ["First", "Third", Events.ACQUISITION_NEW_INSTALL_DETECTED, Events.SESSION_STARTED, "New"])
+	_equal(client.get_pending_count(), 0)
+	client.free()
+
+
+func test_only_damaged_events() -> void:
+	DirAccess.make_dir_recursive_absolute(_directory)
+	var path := _directory.path_join("events.jsonl")
+	_write("events.jsonl", "{damaged}\n".repeat(150))
+	var queue := EventQueueScript.new(path)
+	queue.load_from_disk()
+	_equal(queue.take_batch().size(), 0)
+	_equal(queue.size(), 0)
+	queue.save()
+	_check(not FileAccess.file_exists(path), "file deleted")
+
+	# More damaged events than fit into one batch, before an intact one.
+	_write("events.jsonl", "{damaged}\n".repeat(150) + '{"type":"Intact"}\n')
+	queue.load_from_disk()
+	_equal(queue.take_batch(1000), PackedStringArray(['{"type":"Intact"}']))
+	queue.return_batch()
+	_equal(queue.size(), 1)
 
 
 func test_full_disk() -> void:

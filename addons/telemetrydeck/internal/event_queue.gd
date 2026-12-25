@@ -16,6 +16,8 @@ var _events: PackedStringArray = []
 var _in_flight: PackedStringArray = []
 var _unsaved: PackedStringArray = []
 var _needs_rewrite := false
+## How many events at the front of the queue may be damaged.
+var _unchecked := 0
 
 
 func _init(path: String) -> void:
@@ -36,20 +38,44 @@ func add(line: String) -> void:
 	_trim()
 
 
-## With [param max_bytes], the batch is empty if even the first event is larger.
+## Damaged events are dropped, because the server would reject the whole batch.
+## The batch is empty if nothing is left, or if the first event is larger than [param max_bytes].
 func take_batch(max_bytes: int = 0) -> PackedStringArray:
 	assert(_in_flight.is_empty())
+	while _in_flight.is_empty():
+		var count := _batch_count(max_bytes)
+		if count == 0:
+			break
+		_in_flight = _events.slice(0, count)
+		_events = _events.slice(count)
+		_drop_damaged()
+	return _in_flight
+
+
+func _batch_count(max_bytes: int) -> int:
 	var count := mini(_events.size(), BATCH_SIZE)
 	if max_bytes > 0:
 		var bytes := 0
 		for i in count:
 			bytes += _events[i].to_utf8_buffer().size() + 1
 			if bytes > max_bytes:
-				count = i
-				break
-	_in_flight = _events.slice(0, count)
-	_events = _events.slice(count)
-	return _in_flight
+				return i
+	return count
+
+
+## Only events from the file can be damaged. They are checked here and not when they are loaded,
+## because parsing a long queue at once would freeze the game.
+func _drop_damaged() -> void:
+	if _unchecked == 0:
+		return
+	_unchecked = maxi(0, _unchecked - _in_flight.size())
+	var intact: PackedStringArray = []
+	for line in _in_flight:
+		if not Ingest.parse_dictionary(line).is_empty():
+			intact.append(line)
+	if intact.size() < _in_flight.size():
+		_in_flight = intact
+		_needs_rewrite = true
 
 
 ## The batch was accepted, or rejected for good.
@@ -61,6 +87,8 @@ func settle_batch() -> void:
 
 ## The batch could not be delivered and goes back to the front of the queue.
 func return_batch() -> void:
+	if _unchecked > 0:
+		_unchecked += _in_flight.size()
 	_in_flight.append_array(_events)
 	_events = _in_flight
 	_in_flight = []
@@ -72,6 +100,7 @@ func clear() -> void:
 	_in_flight = []
 	_unsaved = []
 	_needs_rewrite = false
+	_unchecked = 0
 	if FileAccess.file_exists(_path):
 		DirAccess.remove_absolute(_path)
 
@@ -94,6 +123,7 @@ func load_from_disk() -> void:
 		var rest := bytes.slice(complete).get_string_from_utf8()
 		if not Ingest.parse_dictionary(rest).is_empty():
 			loaded.append(rest)
+	_unchecked = loaded.size()
 	loaded.append_array(_events)
 	_events = loaded
 	_trim()
@@ -110,6 +140,7 @@ func _trim() -> void:
 	var overflow := _events.size() - limit
 	if overflow > 0:
 		_events = _events.slice(overflow)
+		_unchecked = maxi(0, _unchecked - overflow)
 		_needs_rewrite = true
 
 
